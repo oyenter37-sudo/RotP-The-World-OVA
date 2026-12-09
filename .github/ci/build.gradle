@@ -1,0 +1,53 @@
+// Test-only build used by .github/workflows/server-test.yml
+buildscript {
+    repositories {
+        maven { url = 'https://maven.minecraftforge.net' }
+        maven { url = 'https://maven.parchmentmc.org' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '5.1.+', changing: true
+        classpath 'org.parchmentmc:librarian:1.+'
+    }
+}
+apply plugin: 'net.minecraftforge.gradle'
+apply plugin: 'org.parchmentmc.librarian.forgegradle'
+
+version = '1.0'
+group = 'com.pucan4c.rotp_otw'
+archivesBaseName = 'rotp_otw'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(8)
+
+sourceSets.main.java.srcDirs = ['addon/java']
+sourceSets.main.resources.srcDirs = ['addon/resources']
+
+minecraft {
+    mappings channel: 'parchment', version: '2022.03.06-1.16.5'
+    runs {
+        server {
+            workingDirectory project.file('run')
+            arg 'nogui'
+            property 'forge.logging.console.level', 'info'
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${project.projectDir}/build/createSrgToMcp/output.srg"
+            mods {
+                rotp_otw {
+                    source sourceSets.main
+                }
+            }
+        }
+    }
+}
+
+repositories {
+    flatDir { dirs 'libs' }
+    maven { url = 'https://maven.kosmx.dev/' }
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.16.5-36.2.34'
+    implementation fg.deobf('local:JJBA-RipplesOfThePast:1.16.5-rotp')
+    runtimeOnly fg.deobf('dev.kosmx.player-anim:player-animation-lib-forge:0.4.0+1.16.5')
+    runtimeOnly fg.deobf('io.github.kosmx.bendy-lib:bendy-lib-forge:1.2.2')
+}

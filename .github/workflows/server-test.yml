@@ -1,0 +1,88 @@
+name: server-test
+on:
+  workflow_dispatch:
+    inputs:
+      rotp_url:
+        description: direct link to the RotP jar
+        required: true
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: original (Pucan4c/main)
+            repo: Pucan4c/RotP-The-World-OVA
+            ref: main
+          - name: fixed (fix-crashes)
+            repo: oyenter37-sudo/RotP-The-World-OVA
+            ref: fix-crashes
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.ref }}
+          path: project/addon
+      - uses: actions/checkout@v4
+        with:
+          repository: StandoByte/Ripples-of-the-Past
+          ref: 1.16.5
+          path: rotp
+          sparse-checkout: |
+            gradle
+            gradlew
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+      - name: Prepare project
+        run: |
+          cp ci/.github/ci/build.gradle project/
+          cp -r rotp/gradle rotp/gradlew project/
+          chmod +x project/gradlew
+          printf 'org.gradle.jvmargs=-Xmx3G\norg.gradle.daemon=false\n' > project/gradle.properties
+          mkdir -p project/libs project/run
+          curl -fsSL -o project/libs/JJBA-RipplesOfThePast-1.16.5-rotp.jar "${{ inputs.rotp_url }}"
+          unzip -p project/libs/JJBA-RipplesOfThePast-1.16.5-rotp.jar META-INF/MANIFEST.MF | grep -i version || true
+          # the original repo has no mods.toml at all -> Forge would not even see the mod; borrow it so the code itself gets tested
+          [ -f project/addon/resources/META-INF/mods.toml ] || { echo "::warning::no mods.toml in ${{ matrix.ref }}, using the one from fix-crashes"; mkdir -p project/addon/resources/META-INF; curl -fsSL -o project/addon/resources/META-INF/mods.toml https://raw.githubusercontent.com/oyenter37-sudo/RotP-The-World-OVA/fix-crashes/resources/META-INF/mods.toml; }
+          [ -f project/addon/resources/pack.mcmeta ] || echo '{"pack":{"description":"test","pack_format":6}}' > project/addon/resources/pack.mcmeta
+          echo 'eula=true' > project/run/eula.txt
+          printf 'online-mode=false\nspawn-protection=0\n' > project/run/server.properties
+      - name: Compile
+        working-directory: project
+        run: ./gradlew compileJava --console=plain
+      - name: Start dedicated server, create a world, stop
+        working-directory: project
+        run: |
+          ./gradlew prepareRunServer --console=plain
+          (./gradlew runServer --console=plain > server.log 2>&1; echo "exit code $?" >> server.log) &
+          for i in $(seq 1 120); do
+            sleep 5
+            if grep -q 'Done (' server.log; then echo "server started"; sleep 60; break; fi
+            if grep -q 'exit code' server.log; then break; fi
+          done
+          pkill -f 'net.minecraftforge' || true
+          sleep 5
+          echo "================ errors / exceptions ================"
+          grep -nE 'Exception|Error|crash|Crash|FATAL|Duplicate registration|rotp_otw' server.log | grep -v 'DEBUG' | head -150 || true
+          echo "================ last 60 lines ================"
+          tail -60 server.log
+          ls run/crash-reports 2>/dev/null && cat run/crash-reports/* | head -120 || true
+          grep -q 'Done (' server.log && ! ls run/crash-reports/* >/dev/null 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.ref }}
+          path: |
+            project/server.log
+            project/run/logs/
+            project/run/crash-reports/
