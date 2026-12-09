@@ -1,0 +1,32 @@
+name: compile-check
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: addon branch to compile
+        required: true
+        default: fix-crashes
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          path: addon
+      - uses: actions/checkout@v4
+        with:
+          repository: StandoByte/Ripples-of-the-Past
+          ref: 1.16.5
+          path: rotp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+      - name: Put addon sources into the RotP source tree
+        run: cp -r addon/java/* rotp/src/main/java/
+      - name: Compile
+        working-directory: rotp
+        run: chmod +x gradlew && ./gradlew compileJava --no-daemon --console=plain
